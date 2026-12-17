@@ -287,6 +287,7 @@ async function getWorkspaceTransactions(userId, filters) {
   if (search) {
     where.description = {
       contains: search,
+      ...(process.env.NODE_ENV === "production" ? { mode: "insensitive" } : {}),
     };
   }
 

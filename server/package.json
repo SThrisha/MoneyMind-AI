@@ -6,7 +6,12 @@
   "scripts": {
     "test": "jest --runInBand",
     "dev": "nodemon src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "prisma:generate:pg": "prisma generate --config=prisma.postgresql.config.ts",
+    "build": "npm run prisma:generate:pg",
+    "migrate:pg:deploy": "prisma migrate deploy --config=prisma.postgresql.config.ts",
+    "migrate:data:pg": "node scripts/migrate-mysql-to-postgres.js",
+    "verify:data:pg": "node scripts/verify-postgres-migration.js"
   },
   "keywords": [],
   "author": "",

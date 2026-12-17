@@ -45,6 +45,14 @@ function ProtectedLayout() {
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-950 text-slate-200 transition-transform lg:static lg:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
@@ -94,23 +102,26 @@ function ProtectedLayout() {
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col overflow-x-hidden">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3.5">
-          <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
               className="rounded-lg border border-slate-300 px-2.5 py-1 text-sm lg:hidden"
             >
               ☰
             </button>
-            <span className="text-sm font-medium text-slate-500">Active Workspace:</span>
+            <span className="hidden text-sm font-medium text-slate-500 sm:inline">
+              Active Workspace:
+            </span>
             <select
               value={activeWorkspace?.id || ""}
               onChange={(e) => {
                 const selected = workspaces.find((w) => w.id === Number(e.target.value));
                 if (selected) setActiveWorkspace(selected);
               }}
-              className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800"
+              className="max-w-[210px] truncate rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-sm font-semibold text-slate-800 sm:max-w-xs sm:px-3"
             >
               {workspaces.map((ws) => (
                 <option key={ws.id} value={ws.id}>

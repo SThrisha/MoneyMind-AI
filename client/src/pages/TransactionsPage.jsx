@@ -580,7 +580,7 @@ export default function TransactionsPage() {
                       Invalid: <strong>{previewData.summary.invalidRows}</strong>
                     </div>
                   </div>
-                  <div className="max-h-56 overflow-y-auto rounded border border-slate-200 text-xs">
+                  <div className="max-h-56 overflow-auto rounded border border-slate-200 text-xs">
                     <table className="w-full text-left">
                       <thead className="bg-slate-50">
                         <tr>

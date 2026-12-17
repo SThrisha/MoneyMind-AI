@@ -16,8 +16,34 @@ const aiRoutes = require("./routes/aiRoutes");
 
 const app = express();
 
+
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const isProduction = process.env.NODE_ENV === "production";
+
 app.use(helmet());
-app.use(cors());
+app.use(
+  cors(
+    isProduction || allowedOrigins.length > 0
+      ? {
+          origin(origin, callback) {
+            // Allow requests without an Origin header (health checks, etc.).
+            if (!origin) {
+              return callback(null, true);
+            }
+
+            // Browser requests must match an explicitly allowed origin.
+            return callback(null, allowedOrigins.includes(origin));
+          },
+          credentials: true,
+        }
+      : undefined
+  )
+);
+
 app.use(express.json());
 
 app.get("/", (req, res) => {
@@ -41,7 +67,8 @@ app.get("/api/health/db", async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Database connection successful",
-      database: "MySQL",
+      database:
+        process.env.NODE_ENV === "production" ? "PostgreSQL" : "MySQL",
     });
   } catch (error) {
     console.error("Database health check failed:", error.message);

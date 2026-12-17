@@ -1,0 +1,206 @@
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../generated/postgresql"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("POSTGRES_DATABASE_URL")
+}
+
+enum WorkspaceType {
+  PERSONAL
+  SHARED
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum AccountType {
+  BANK
+  CASH
+  WALLET
+  OTHER
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum BudgetPeriod {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(100)
+  email     String   @unique @db.Citext
+  password  String   @db.VarChar(255)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdWorkspaces Workspace[]       @relation("WorkspaceCreator")
+  memberships       WorkspaceMember[]
+  transactions      Transaction[]
+  refreshTokens     RefreshToken[]
+}
+
+model Workspace {
+  id          Int           @id @default(autoincrement())
+  name        String        @db.VarChar(100)
+  type        WorkspaceType @default(PERSONAL)
+  createdById Int
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  createdBy    User              @relation("WorkspaceCreator", fields: [createdById], references: [id])
+  members      WorkspaceMember[]
+  accounts     Account[]
+  categories   Category[]
+  transactions Transaction[]
+  budgets      Budget[]
+  savingsGoals SavingsGoal[]
+
+  @@index([createdById])
+}
+
+model WorkspaceMember {
+  id          Int           @id @default(autoincrement())
+  workspaceId Int
+  userId      Int
+  role        WorkspaceRole @default(MEMBER)
+  joinedAt    DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Account {
+  id                 Int         @id @default(autoincrement())
+  workspaceId        Int
+  name               String      @db.VarChar(100)
+  type               AccountType
+  institution        String?     @db.VarChar(100)
+  accountNumberLast4 String?     @db.VarChar(4)
+  balance            Decimal     @default(0) @db.Decimal(14, 2)
+  currency           String      @default("INR") @db.VarChar(3)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions      Transaction[] @relation("TransactionSourceAccount")
+  incomingTransfers Transaction[] @relation("TransactionDestinationAccount")
+
+  @@index([workspaceId])
+}
+
+model Category {
+  id          Int          @id @default(autoincrement())
+  workspaceId Int
+  name        String       @db.Citext
+  type        CategoryType
+  color       String?      @db.VarChar(20)
+  createdAt   DateTime     @default(now())
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([workspaceId, name, type])
+  @@index([workspaceId])
+}
+
+model Transaction {
+  id                   Int             @id @default(autoincrement())
+  workspaceId          Int
+  accountId            Int
+  destinationAccountId Int?
+  categoryId           Int?
+  createdById          Int
+  type                 TransactionType
+  amount               Decimal         @db.Decimal(14, 2)
+  description          String?         @db.VarChar(255)
+  date                 DateTime        @default(now())
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account            Account   @relation("TransactionSourceAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  destinationAccount Account?  @relation("TransactionDestinationAccount", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+  category           Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdBy          User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, date])
+  @@index([accountId])
+  @@index([categoryId])
+  @@index([createdById])
+}
+
+model Budget {
+  id          Int          @id @default(autoincrement())
+  workspaceId Int
+  categoryId  Int?
+  name        String       @db.VarChar(100)
+  amount      Decimal      @db.Decimal(14, 2)
+  period      BudgetPeriod @default(MONTHLY)
+  startDate   DateTime
+  endDate     DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+model SavingsGoal {
+  id            Int        @id @default(autoincrement())
+  workspaceId   Int
+  name          String     @db.VarChar(100)
+  targetAmount  Decimal    @db.Decimal(14, 2)
+  currentAmount Decimal    @default(0) @db.Decimal(14, 2)
+  targetDate    DateTime?
+  status        GoalStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique @db.VarChar(255)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
