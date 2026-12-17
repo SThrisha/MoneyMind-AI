@@ -190,6 +190,84 @@ function generateDeterministicInsights(question, facts, workspace) {
   return { answer, suggestions, provider: "moneymind-analytical-engine" };
 }
 
+function buildMinimizedPromptFacts(facts) {
+  return {
+    totalBalance: facts.totalBalance,
+    currentMonth: facts.currentMonth,
+    previousMonth: facts.previousMonth,
+    topCategories: facts.topCategories,
+    totalBudgetRemaining: facts.totalBudgetRemaining,
+    budgets: facts.budgets.map((b) => ({
+      category: b.category,
+      limit: b.limit,
+      spent: b.spent,
+      remaining: b.remaining,
+    })),
+    savingsGoals: facts.savingsGoals.map((g) => ({
+      currentAmount: g.currentAmount,
+      targetAmount: g.targetAmount,
+      remaining: g.remaining,
+      status: g.status,
+    })),
+  };
+}
+
+async function tryGroqAnswer(question, facts, workspace) {
+  const apiKey = (process.env.GROQ_API_KEY || "").trim();
+  if (!apiKey) {
+    return null;
+  }
+
+  const baseUrl = (process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
+  const model = (process.env.GROQ_MODEL || "").trim() || "openai/gpt-oss-120b";
+  const timeoutMs = Number(process.env.GROQ_TIMEOUT_MS) > 0 ? Number(process.env.GROQ_TIMEOUT_MS) : 8000;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const minimizedFacts = buildMinimizedPromptFacts(facts);
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are MoneyMind-AI, a concise personal finance assistant. Only state numbers from the verified facts provided. Distinguish factual figures from suggestions. Never claim to execute transactions.",
+          },
+          {
+            role: "user",
+            content: `Workspace type: ${workspace.type}\nVerified database facts (INR): ${JSON.stringify(minimizedFacts)}\nUser question: ${question}`,
+          },
+        ],
+        temperature: 0.2,
+        max_tokens: 400,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) return null;
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) return null;
+
+    return {
+      answer: content.trim(),
+      provider: `groq:${model}`,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function tryOllamaAnswer(question, facts, workspace) {
   const baseUrl = process.env.OLLAMA_BASE_URL || "http://localhost:11434";
   const model = process.env.OLLAMA_MODEL || "llama3.2";
@@ -232,6 +310,17 @@ async function tryOllamaAnswer(question, facts, workspace) {
   }
 }
 
+async function selectAiProviderAnswer(question, facts, workspace) {
+  const nodeEnv = (process.env.NODE_ENV || "development").trim().toLowerCase();
+  if (nodeEnv === "test") {
+    return null;
+  }
+  if (nodeEnv === "production") {
+    return tryGroqAnswer(question, facts, workspace);
+  }
+  return tryOllamaAnswer(question, facts, workspace);
+}
+
 async function askFinancialAssistant(userId, { workspaceId, question }) {
   const workspace = await verifyWorkspaceMembership(userId, workspaceId);
   if (!workspace) {
@@ -240,15 +329,15 @@ async function askFinancialAssistant(userId, { workspaceId, question }) {
 
   const facts = await gatherWorkspaceFinancialFacts(workspaceId);
   const deterministic = generateDeterministicInsights(question, facts, workspace);
-  const ollamaResult = await tryOllamaAnswer(question, facts, workspace);
+  const aiResult = await selectAiProviderAnswer(question, facts, workspace);
 
   return {
     status: "SUCCESS",
     response: {
       workspace,
       question,
-      answer: ollamaResult ? ollamaResult.answer : deterministic.answer,
-      provider: ollamaResult ? ollamaResult.provider : deterministic.provider,
+      answer: aiResult ? aiResult.answer : deterministic.answer,
+      provider: aiResult ? aiResult.provider : deterministic.provider,
       facts,
       suggestions: deterministic.suggestions,
       disclaimer:
@@ -259,4 +348,8 @@ async function askFinancialAssistant(userId, { workspaceId, question }) {
 
 module.exports = {
   askFinancialAssistant,
+  buildMinimizedPromptFacts,
+  selectAiProviderAnswer,
+  tryGroqAnswer,
+  tryOllamaAnswer,
 };
